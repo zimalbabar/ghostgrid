@@ -1,0 +1,169 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+
+async function api(path, method = 'GET', body) {
+  const response = await fetch('/api/app/' + path, {
+    method,
+    headers: { 'X-GhostGrid-App': '1', ...(body && { 'Content-Type': 'application/json' }) },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : 'Request failed. Check the form or try again.'), {
+      status: response.status,
+    });
+  }
+  return data;
+}
+
+function IncidentDiagnosis({ id }) {
+  const [result, setResult] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  async function explain() {
+    setPending(true);
+    setError('');
+    try {
+      setResult(await api('incidents/' + id + '/diagnosis', 'POST'));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <div className="diagnosis">
+    <button disabled={pending} onClick={explain}>{pending ? 'Analyzing…' : 'Explain incident'}</button>
+    {error && <p role="status">{error}</p>}
+    {result && <div role="status">
+      <strong>{result.source === 'gemini' ? 'Gemini explanation' : 'Local explanation'}</strong>
+      <p>{result.summary}</p>
+    </div>}
+  </div>;
+}
+
+export default function Workspace() {
+  const [workspace, setWorkspace] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [signIn, setSignIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const revision = useRef(0);
+  const signedIn = Boolean(workspace);
+
+  const refresh = useCallback(async () => {
+    const version = ++revision.current;
+    try {
+      const result = await api('workspace');
+      if (version === revision.current) setWorkspace(result);
+    } catch (failure) {
+      if (version !== revision.current) return;
+      if (failure.status === 401) setWorkspace(null);
+      else setError(failure.message);
+    } finally {
+      if (version === revision.current) setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [signedIn, refresh]);
+
+  async function submit(event, path) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    await mutate(path, Object.fromEntries(new FormData(form)), async () => {
+      form.reset();
+      await refresh();
+    });
+  }
+
+  async function mutate(path, body, success) {
+    setBusy(true);
+    setError('');
+    try {
+      await api(path, 'POST', body);
+      await success();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function logout() {
+    void mutate('logout', undefined, () => {
+      revision.current++;
+      setWorkspace(null);
+      setSignIn(true);
+    });
+  }
+
+  const monitors = workspace?.monitors ?? [];
+  const incidents = workspace?.incidents ?? [];
+  const states = { pending: 'Waiting for confirmation', healthy: 'Healthy', down: 'Down' };
+
+  return <main>
+    <header><div className="brand"><span className="mark" aria-hidden="true">◈</span> GhostGrid</div>
+      <div className="actions"><Link href="/demo">Simulator</Link>{signedIn && <button disabled={busy} onClick={logout}>Sign out</button>}</div>
+    </header>
+    <section className="intro"><h1>{signedIn ? 'Your monitors' : 'Service monitoring'}</h1>
+      <p>{workspace?.email ?? 'Track endpoint health, outages, and recovery.'}</p>
+    </section>
+    {error && <p id="message" role="status">{error}</p>}
+    {!loaded && <p role="status">Loading workspace…</p>}
+    {loaded && !signedIn && <section className="panel" id="access">
+      <h2>{signIn ? 'Sign in' : 'Create your workspace'}</h2>
+      <form onSubmit={event => submit(event, signIn ? 'login' : 'signup')}>
+        <label>Email<input type="email" name="email" autoComplete="email" maxLength={254} required /></label>
+        <label>Password<input type="password" name="password" autoComplete={signIn ? 'current-password' : 'new-password'}
+          minLength={12} maxLength={128} required /></label>
+        <div className="actions">
+          <button className="primary" disabled={busy}>{signIn ? 'Sign in' : 'Create workspace'}</button>
+          <button type="button" disabled={busy} onClick={() => { setSignIn(!signIn); setError(''); }}>
+            {signIn ? 'Create an account' : 'Use an existing account'}
+          </button>
+        </div>
+      </form>
+    </section>}
+    {signedIn && <>
+      <section className="overview" aria-label="Workspace status">
+        <div><span>Monitors</span><strong>{monitors.length}</strong></div>
+        <div><span>Healthy</span><strong>{monitors.filter(m => m.state === 'healthy').length}</strong></div>
+        <div><span>Down</span><strong>{monitors.filter(m => m.state === 'down').length}</strong></div>
+      </section>
+      <div className="workspace-columns">
+        <section><h2>Monitors</h2><div className="monitor-list">
+          {monitors.map(m => <article key={m.id}>
+            <h3>{m.name}</h3><p>{m.url}</p>
+            <strong className={m.state === 'down' ? 'failed' : m.state}>{states[m.state]}</strong>
+            {m.checked_at && <small>{m.error ?? 'HTTP ' + m.http_code} · {m.latency} ms · {new Date(m.checked_at).toLocaleTimeString()}</small>}
+          </article>)}
+          {!monitors.length && <p>Add a health endpoint to start monitoring.</p>}
+        </div></section>
+        <section className="panel"><h2>Add an HTTPS monitor</h2>
+          <form onSubmit={event => submit(event, 'monitors')}>
+            <label>Name<input name="name" maxLength={80} required placeholder="Public API" /></label>
+            <label>Health endpoint<input name="url" type="url" maxLength={1024} required placeholder="https://api.yoursite.com/health" /></label>
+            <button className="primary" disabled={busy}>Add monitor</button>
+          </form>
+        </section>
+      </div>
+      <section className="incident-section"><h2>Incident history</h2><div className="monitor-list">
+        {incidents.map(i => <article key={i.id}><h3>{i.name}</h3>
+          <p>Opened {new Date(i.opened_at).toLocaleString()}{i.closed_at && ' · Recovered ' + new Date(i.closed_at).toLocaleString()}</p>
+          <strong className={i.closed_at ? 'healthy' : 'failed'}>{i.closed_at ? 'Recovered' : 'Open'} · {i.evidence}</strong>
+          <IncidentDiagnosis key={i.closed_at ?? 'open'} id={i.id} />
+        </article>)}
+        {!incidents.length && <p>No incidents recorded.</p>}
+      </div></section>
+    </>}
+  </main>;
+}

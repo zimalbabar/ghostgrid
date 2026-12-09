@@ -1,0 +1,7 @@
+-r requirements.txt
+google-cloud-monitoring>=2,<3
+
+google-genai>=1,<2
+opentelemetry-exporter-gcp-trace>=1,<2
+opentelemetry-instrumentation-fastapi>=0.52b0,<1
+opentelemetry-instrumentation-urllib>=0.52b0,<1
