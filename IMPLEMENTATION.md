@@ -107,4 +107,4 @@ Run the failure again and click **Explain incident**. The dashboard labels succe
 
 ## 4. Extend the hosted version
 
-The dashboard currently runs locally for the private Cloud Run demo. To publish it, put Next.js on Firebase App Hosting and implement authenticated server-side forwarding to Cloud Run before enabling public access. Store incident snapshots and simulator state in Firestore if you want a durable timeline or isolated demo sessions. Then replace the frontend polling loop with Firestore listeners if you want push updates.
+The production dashboard can remain on Next.js with authenticated forwarding to FastAPI. The main workspace can mirror incident history to Firestore and send FCM notifications when configured; the university simulator remains an in-process demo. Follow [FIREBASE_SETUP.md](FIREBASE_SETUP.md) for Firebase setup. Moving monitor/check state out of SQLite and replacing polling with Firestore listeners are still future scaling work.

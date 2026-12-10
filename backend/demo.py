@@ -5,9 +5,9 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from time import monotonic, perf_counter
-from urllib.error import HTTPError
-from urllib.request import urlopen
 from uuid import uuid4
+
+import httpx
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 
@@ -33,12 +33,10 @@ def origin():
 def check(path):
     started = perf_counter()
     try:
-        with urlopen(origin() + path, timeout=2) as response:
-            code = response.status
-    except HTTPError as error:
-        code = error.code
-        error.close()
-    except OSError:
+        response = httpx.get(origin() + path, timeout=2, follow_redirects=False,
+                             headers={"User-Agent": "GhostGrid-Simulator/1.0"})
+        code = response.status_code
+    except httpx.HTTPError:
         code = None
     return {"code": code, "latencyMs": round((perf_counter() - started) * 1000, 1)}
 

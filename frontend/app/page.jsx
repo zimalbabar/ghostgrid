@@ -4,12 +4,29 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 async function api(path, method = 'GET', body) {
-  const response = await fetch('/api/app/' + path, {
+  const send = token => fetch('/api/app/' + path, {
     method,
-    headers: { 'X-GhostGrid-App': '1', ...(body && { 'Content-Type': 'application/json' }) },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: 'no-store',
+    headers: { 'X-GhostGrid-App': '1', ...(body && { 'Content-Type': 'application/json' }),
+      ...(token && { Authorization: 'Bearer ' + token }) },
+    body: body ? JSON.stringify(body) : undefined, cache: 'no-store',
   });
+  let token = typeof window !== 'undefined' ? sessionStorage.getItem('gg_firebase_token') : null;
+  let response = await send(token);
+  if (response.status === 401 && token && sessionStorage.getItem('gg_firebase_refresh')) {
+    try {
+      const refreshed = await fetch(`https://securetoken.googleapis.com/v1/token?key=${firebaseApiKey}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: sessionStorage.getItem('gg_firebase_refresh') }),
+      });
+      const credentials = await refreshed.json();
+      if (refreshed.ok) {
+        token = credentials.id_token;
+        sessionStorage.setItem('gg_firebase_token', token);
+        sessionStorage.setItem('gg_firebase_refresh', credentials.refresh_token);
+        response = await send(token);
+      }
+    } catch { /* The original API response will prompt the user to sign in again. */ }
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : 'Request failed. Check the form or try again.'), {
@@ -17,6 +34,52 @@ async function api(path, method = 'GET', body) {
     });
   }
   return data;
+}
+
+const firebaseApiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+
+async function firebasePasswordAuth(email, password, signup) {
+  const operation = signup ? 'signUp' : 'signInWithPassword';
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${operation}?key=${firebaseApiKey}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error?.message?.replaceAll('_', ' ').toLowerCase() || 'Firebase sign-in failed.');
+  sessionStorage.setItem('gg_firebase_token', data.idToken);
+  sessionStorage.setItem('gg_firebase_refresh', data.refreshToken);
+}
+
+function Notifications({ onError }) {
+  const [state, setState] = useState('');
+  async function enable() {
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) throw new Error('Browser notifications are not supported here.');
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Allow notifications in your browser to receive incident alerts.');
+      const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+      const appSdk = await import(/* webpackIgnore: true */ 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js');
+      const messagingSdk = await import(/* webpackIgnore: true */ 'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');
+      const app = appSdk.initializeApp({
+        apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+        authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+        projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+        appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+        messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+      }, 'ghostgrid-alerts');
+      const messaging = messagingSdk.getMessaging(app);
+      const token = await messagingSdk.getToken(messaging, {
+        vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY, serviceWorkerRegistration: registration,
+      });
+      if (!token) throw new Error('Firebase did not issue a notification token.');
+      await api('notifications/token', 'POST', { token });
+      messagingSdk.onMessage(messaging, payload => {
+        if (payload.notification) new Notification(payload.notification.title || 'GhostGrid incident', { body: payload.notification.body || '' });
+      });
+      setState('Alerts enabled');
+    } catch (error) { onError(error.message); }
+  }
+  return <button type="button" onClick={enable}>{state || 'Enable incident alerts'}</button>;
 }
 
 function IncidentDiagnosis({ id }) {
@@ -79,7 +142,18 @@ export default function Workspace() {
   async function submit(event, path) {
     event.preventDefault();
     const form = event.currentTarget;
-    await mutate(path, Object.fromEntries(new FormData(form)), async () => {
+    const values = Object.fromEntries(new FormData(form));
+    if (firebaseApiKey && (path === 'login' || path === 'signup')) {
+      setBusy(true); setError('');
+      try {
+        await firebasePasswordAuth(values.email, values.password, path === 'signup');
+        form.reset();
+        await refresh();
+      } catch (failure) { setError(failure.message); }
+      finally { setBusy(false); }
+      return;
+    }
+    await mutate(path, values, async () => {
       form.reset();
       await refresh();
     });
@@ -100,6 +174,8 @@ export default function Workspace() {
 
   function logout() {
     void mutate('logout', undefined, () => {
+      sessionStorage.removeItem('gg_firebase_token');
+      sessionStorage.removeItem('gg_firebase_refresh');
       revision.current++;
       setWorkspace(null);
       setSignIn(true);
@@ -112,7 +188,7 @@ export default function Workspace() {
 
   return <main>
     <header><div className="brand"><span className="mark" aria-hidden="true">◈</span> GhostGrid</div>
-      <div className="actions"><Link href="/demo">Simulator</Link>{signedIn && <button disabled={busy} onClick={logout}>Sign out</button>}</div>
+      <div className="actions"><Link href="/demo">Simulator</Link>{signedIn && firebaseApiKey && <Notifications onError={setError} />}{signedIn && <button disabled={busy} onClick={logout}>Sign out</button>}</div>
     </header>
     <section className="intro"><h1>{signedIn ? 'Your monitors' : 'Service monitoring'}</h1>
       <p>{workspace?.email ?? 'Track endpoint health, outages, and recovery.'}</p>

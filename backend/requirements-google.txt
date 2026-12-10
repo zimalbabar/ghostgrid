@@ -1,6 +1,7 @@
 -r requirements.txt
 google-cloud-monitoring>=2,<3
-
+firebase-admin>=6.9,<8
+google-cloud-logging>=3,<4
 google-genai>=1,<2
 opentelemetry-exporter-gcp-trace>=1,<2
 opentelemetry-instrumentation-fastapi>=0.52b0,<1

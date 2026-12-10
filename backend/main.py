@@ -11,11 +11,15 @@ from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from dotenv import load_dotenv
 
 from .demo import init_demo, monitor_demo, router as demo_router
 from .diagnosis import fallback, gemini_summary
+from .google_services import configure_cloud_logging, firestore_client, save_fcm_token, verify_firebase_token
 from .probes import monitor_url, probe
 from .store import Store, now_ms
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 SESSION_SECONDS = 7 * 24 * 60 * 60
 SECURE_COOKIES = os.getenv("GHOSTGRID_SECURE_COOKIES") == "1"
@@ -50,6 +54,7 @@ async def schedule(store):
 
 @asynccontextmanager
 async def lifespan(app):
+    configure_cloud_logging()
     app.state.store = Store(DB_PATH)
     app.state.attempts = {}
     app.state.diagnosis_lock = asyncio.Lock()
@@ -89,7 +94,28 @@ def require_write_header(request: Request):
 
 
 def account(request: Request):
+    authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer "):
+        try:
+            claims = verify_firebase_token(authorization[7:].strip())
+        except Exception:
+            raise HTTPException(401, "Firebase sign-in expired. Please sign in again.") from None
+        if claims:
+            email = (claims.get("email") or "").strip().lower()
+            allowed = {value.strip().lower() for value in os.getenv("GHOSTGRID_ADMIN_EMAILS", "").split(",") if value.strip()}
+            if not allowed or email not in allowed:
+                raise HTTPException(403, "This account is not an authorized GhostGrid admin.")
+            if not email:
+                raise HTTPException(401, "Firebase account must have an email address.")
+            uid = claims["uid"]
+            with request.app.state.store.connect() as db:
+                db.execute("INSERT OR IGNORE INTO accounts(id, email, password) VALUES (?, ?, ?)",
+                           (uid, email, "firebase-managed"))
+                user = db.execute("SELECT id, email FROM accounts WHERE email = ?", (email,)).fetchone()
+            return user
     token = request.cookies.get("gg_session", "")
+    if os.getenv("GHOSTGRID_FIREBASE_PROJECT") or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID"):
+        raise HTTPException(401, "Sign in with the configured Firebase admin account.")
     if re.fullmatch(r"[a-f0-9]{64}", token):
         with request.app.state.store.connect() as db:
             user = db.execute("""SELECT a.id, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id
@@ -100,6 +126,8 @@ def account(request: Request):
 
 
 async def authenticate(request, response, credentials, signup):
+    if os.getenv("GHOSTGRID_FIREBASE_PROJECT") or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID"):
+        raise HTTPException(403, "Local password login is disabled while Firebase Authentication is configured.")
     email = credentials.email.strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(400, "Enter a valid email address.")
@@ -155,6 +183,8 @@ async def login(request: Request, response: Response, credentials: Credentials):
 
 @app.post("/api/app/logout", dependencies=[Depends(require_write_header), Depends(account)])
 def logout(request: Request, response: Response):
+    if request.headers.get("authorization", "").startswith("Bearer "):
+        return {}
     with request.app.state.store.connect() as db:
         db.execute("DELETE FROM sessions WHERE token = ?", (digest(request.cookies["gg_session"]),))
     response.delete_cookie("gg_session", secure=SECURE_COOKIES, httponly=True, samesite="strict")
@@ -170,8 +200,33 @@ def workspace(request: Request, response: Response, user=Depends(account)):
         incidents = db.execute("""SELECT i.id, m.name, i.opened_at, i.closed_at, i.evidence FROM incidents i
                                   JOIN monitors m ON m.id = i.monitor_id WHERE m.account_id = ?
                                   ORDER BY i.opened_at DESC LIMIT 50""", (user["id"],))
-        return {"email": user["email"], "monitors": [dict(row) for row in monitors],
-                "incidents": [dict(row) for row in incidents]}
+        monitor_rows = [dict(row) for row in monitors]
+        incident_rows = [dict(row) for row in incidents]
+    try:
+        cloud = firestore_client()
+        if cloud:
+            cloud_incidents = [doc.to_dict() for doc in cloud.collection("incidents")
+                               .where("account_id", "==", user["id"]).stream()]
+            merged = {str(item["id"]): item for item in cloud_incidents}
+            for item in incident_rows:
+                merged.setdefault(str(item["id"]), item)
+            incident_rows = sorted(merged.values(), key=lambda item: item.get("opened_at", 0), reverse=True)[:50]
+    except Exception as error:
+        logger.warning("Firestore incident read failed (%s); using local copy", type(error).__name__)
+    return {"email": user["email"], "monitors": monitor_rows, "incidents": incident_rows}
+
+
+class FcmToken(BaseModel):
+    token: str = Field(min_length=20, max_length=4096)
+
+
+@app.post("/api/app/notifications/token", dependencies=[Depends(require_write_header)])
+def register_notification_token(payload: FcmToken, user=Depends(account)):
+    try:
+        save_fcm_token(user["id"], payload.token)
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from None
+    return {"registered": True}
 
 
 @app.post("/api/app/monitors", status_code=201, dependencies=[Depends(require_write_header)])
@@ -212,13 +267,23 @@ async def diagnose_incident(incident_id: int, request: Request, response: Respon
                                  WHERE i.id = ? AND m.account_id = ?""",
                               (incident_id, user["id"])).fetchone()
     if incident is None:
+        try:
+            cloud = firestore_client()
+            cloud_incident = cloud.collection("incidents").document(str(incident_id)).get() if cloud else None
+            data = cloud_incident.to_dict() if cloud_incident and cloud_incident.exists else None
+            if data and data.get("account_id") == user["id"]:
+                incident = (data.get("evidence", ""), data.get("closed_at"))
+        except Exception as error:
+            logger.warning("Firestore incident lookup failed (%s)", type(error).__name__)
+    if incident is None:
         raise HTTPException(404, "Incident not found.")
 
     evidence, closed_at = incident
     recovered = closed_at is not None
     api_key = os.getenv("GEMINI_API_KEY")
+    model = os.getenv("GEMINI_MODEL")
     state = request.app.state
-    if not api_key:
+    if not api_key or not model:
         return {"source": "local", "reason": "unconfigured", "summary": fallback(evidence, recovered)}
     if state.diagnosis_lock.locked() or now_ms() < state.next_diagnosis:
         return {"source": "local", "reason": "busy", "summary": fallback(evidence, recovered)}

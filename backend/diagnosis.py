@@ -24,7 +24,7 @@ def gemini_summary(api_key, evidence, recovered):
         "impact without evidence. Only use the supplied facts. Evidence: " + json.dumps(facts)
     )
     payload = {
-        "model": os.getenv("GEMINI_MODEL", "gemini-4-hydrogen"),
+        "model": os.getenv("GEMINI_MODEL", ""),
         "store": False,
         "input": prompt,
     }

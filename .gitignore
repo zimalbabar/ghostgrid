@@ -7,6 +7,8 @@ frontend/.next/
 
 .env
 .env.*
+!.env.example
+!frontend/.env.local.example
 
 .smoke.sqlite*
 .DS_Store

@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All reads and writes go through FastAPI's Firebase Admin SDK.
+    // Admin SDK requests use service-account IAM and bypass these client rules.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

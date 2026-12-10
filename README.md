@@ -2,6 +2,9 @@
 
 For the university simulator and Google Cloud setup, start with [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for an honest inventory of the running code versus the Firebase-backed zero-cost target, and [.env.example](.env.example) for optional integration settings.
+To enable Firebase sign-in, Firestore incident persistence, and push alerts, follow [FIREBASE_SETUP.md](FIREBASE_SETUP.md).
+
 A single-instance SaaS MVP for monitoring public HTTPS health endpoints. Each account owns a private workspace with up to five monitors.
 
 ## Run locally
@@ -49,11 +52,11 @@ export GEMINI_API_KEY
 python -m uvicorn backend.main:app --reload --port 8000
 ```
 
-The default model is `gemini-4-hydrogen`. Set `GEMINI_MODEL` to a model available to your AI Studio project if needed. In the workspace, add `https://httpbingo.org/status/503`, wait for the incident to open, then click **Explain incident**. The request sends the monitor's recorded failure evidence and recovery status. The API provides a local explanation when Gemini is unavailable or unconfigured.
+Set `GEMINI_MODEL` to a model currently available to your AI Studio project. In the workspace, add `https://httpbingo.org/status/503`, wait for the incident to open, then click **Explain incident**. The request sends the monitor's recorded failure evidence and recovery status. The API provides a local explanation when Gemini is unavailable or unconfigured.
 
 ### Google Cloud deployment design
 
-For a hosted judging demo with this build, use one Google Compute Engine VM with persistent disk. Run Next.js and one Uvicorn process together behind HTTPS, use Secret Manager for the Gemini key, and optionally collect process logs in Cloud Logging. Keep the SQLite database on persistent disk so check history survives restarts. Run the university simulator locally during the presentation.
+The current prototype runs locally with SQLite accounts and monitoring state. Firebase Authentication, Firestore incident persistence, FCM alerts, and Cloud Logging are available when configured; Gemini and the simulator's Cloud Monitoring panel remain optional. See [ARCHITECTURE.md](ARCHITECTURE.md) for the implementation status and [FIREBASE_SETUP.md](FIREBASE_SETUP.md) to configure Google services.
 
 For a managed SaaS deployment, run Next.js and FastAPI as Cloud Run services, migrate the SQLite schema to Cloud SQL for PostgreSQL, and extract the monitoring loop into a separate Cloud Run Job. Cloud Scheduler starts the job at a minute-based cadence. The worker should atomically claim due monitors and make check writes idempotent across retries. Use Secret Manager for credentials and Cloud Logging and Cloud Monitoring for application and worker observability. Add Google sign-in through Identity Platform when the SaaS needs managed identity, with an explicit way to link existing accounts. These managed services describe the target deployment and require provisioning and application migration.
 

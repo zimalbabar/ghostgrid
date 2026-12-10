@@ -1,6 +1,9 @@
 import sqlite3
+import logging
 import time
 from contextlib import contextmanager
+
+logger = logging.getLogger(__name__)
 
 
 def now_ms():
@@ -46,6 +49,7 @@ class Store:
 
     def record_check(self, monitor_id, result):
         now = now_ms()
+        incident_event = None
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             monitor = db.execute("SELECT * FROM monitors WHERE id = ?", (monitor_id,)).fetchone()
@@ -61,10 +65,30 @@ class Store:
             if state == "down" and monitor["state"] != "down":
                 db.execute("INSERT INTO incidents(monitor_id, opened_at, evidence) VALUES (?, ?, ?)",
                            (monitor_id, now, result["error"] or f'HTTP {result["code"]}'))
+                incident_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+                incident_event = (incident_id, True)
             if state == "healthy" and monitor["state"] == "down":
+                incident = db.execute("SELECT id FROM incidents WHERE monitor_id = ? AND closed_at IS NULL",
+                                      (monitor_id,)).fetchone()
                 db.execute("UPDATE incidents SET closed_at = ? WHERE monitor_id = ? AND closed_at IS NULL",
                            (now, monitor_id))
+                if incident:
+                    incident_event = (incident["id"], False)
             db.execute("""UPDATE monitors SET state = ?, successes = ?, failures = ?, checked_at = ?,
                           http_code = ?, latency = ?, error = ?, next_check = ? WHERE id = ?""",
                        (state, successes, failures, now, result["code"], result["latency"],
                         result["error"], now + 30_000, monitor_id))
+        if incident_event:
+            incident_id, opened = incident_event
+            try:
+                with self.connect() as db:
+                    incident = db.execute("""SELECT i.id, i.monitor_id, m.account_id, m.name,
+                                             i.opened_at, i.closed_at, i.evidence
+                                             FROM incidents i JOIN monitors m ON m.id = i.monitor_id
+                                             WHERE i.id = ?""", (incident_id,)).fetchone()
+                from .google_services import save_incident
+
+                if incident:
+                    save_incident(dict(incident), opened)
+            except Exception as error:
+                logger.warning("Firebase incident sync failed (%s)", type(error).__name__)
