@@ -18,6 +18,7 @@ from .diagnosis import fallback, gemini_summary
 from .google_services import configure_cloud_logging, firestore_client, save_fcm_token, verify_firebase_token
 from .probes import monitor_url, probe
 from .store import Store, now_ms
+from .workspace_uptime import delete_check, monitor_workspace_uptime, mutation_lock, workspace_project
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -60,6 +61,12 @@ async def lifespan(app):
     app.state.diagnosis_lock = asyncio.Lock()
     app.state.next_diagnosis = 0
     workers = [asyncio.create_task(schedule(app.state.store))]
+    app.state.workspace_uptime = {}
+    app.state.workspace_uptime_project = workspace_project()
+    if app.state.workspace_uptime_project:
+        workers.append(asyncio.create_task(monitor_workspace_uptime(
+            app.state.store, app.state.workspace_uptime, app.state.workspace_uptime_project
+        )))
     if DEMO_ENABLED:
         init_demo(app)
         workers.append(asyncio.create_task(monitor_demo(app)))
@@ -102,20 +109,20 @@ def account(request: Request):
             raise HTTPException(401, "Firebase sign-in expired. Please sign in again.") from None
         if claims:
             email = (claims.get("email") or "").strip().lower()
-            allowed = {value.strip().lower() for value in os.getenv("GHOSTGRID_ADMIN_EMAILS", "").split(",") if value.strip()}
-            if not allowed or email not in allowed:
-                raise HTTPException(403, "This account is not an authorized GhostGrid admin.")
-            if not email:
-                raise HTTPException(401, "Firebase account must have an email address.")
-            uid = claims["uid"]
+            uid = claims.get("uid")
+            if not email or not uid:
+                raise HTTPException(401, "Firebase account must have an email address and user ID.")
             with request.app.state.store.connect() as db:
                 db.execute("INSERT OR IGNORE INTO accounts(id, email, password) VALUES (?, ?, ?)",
                            (uid, email, "firebase-managed"))
-                user = db.execute("SELECT id, email FROM accounts WHERE email = ?", (email,)).fetchone()
+                user = db.execute("SELECT id, email FROM accounts WHERE id = ? AND password = 'firebase-managed'",
+                                  (uid,)).fetchone()
+            if user is None:
+                raise HTTPException(409, "This email is already linked to a different GhostGrid account.")
             return user
     token = request.cookies.get("gg_session", "")
     if os.getenv("GHOSTGRID_FIREBASE_PROJECT") or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID"):
-        raise HTTPException(401, "Sign in with the configured Firebase admin account.")
+        raise HTTPException(401, "Sign in with your Firebase account.")
     if re.fullmatch(r"[a-f0-9]{64}", token):
         with request.app.state.store.connect() as db:
             user = db.execute("""SELECT a.id, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id
@@ -213,7 +220,14 @@ def workspace(request: Request, response: Response, user=Depends(account)):
             incident_rows = sorted(merged.values(), key=lambda item: item.get("opened_at", 0), reverse=True)[:50]
     except Exception as error:
         logger.warning("Firestore incident read failed (%s); using local copy", type(error).__name__)
-    return {"email": user["email"], "monitors": monitor_rows, "incidents": incident_rows}
+    google_enabled = bool(request.app.state.workspace_uptime_project)
+    if google_enabled:
+        for monitor in monitor_rows:
+            monitor["google_uptime"] = request.app.state.workspace_uptime.get(
+                monitor["id"], {"status": "pending", "regions": []}
+            )
+    return {"email": user["email"], "monitors": monitor_rows, "incidents": incident_rows,
+            "google_uptime_enabled": google_enabled}
 
 
 class FcmToken(BaseModel):
@@ -251,10 +265,21 @@ def create_monitor(request: Request, monitor: MonitorInput, user=Depends(account
 
 @app.delete("/api/app/monitors/{monitor_id}", dependencies=[Depends(require_write_header)])
 def delete_monitor(request: Request, monitor_id: str, user=Depends(account)):
-    with request.app.state.store.connect() as db:
-        deleted = db.execute("DELETE FROM monitors WHERE id = ? AND account_id = ?", (monitor_id, user["id"]))
-        if not deleted.rowcount:
+    store = request.app.state.store
+    with mutation_lock:
+        with store.connect() as db:
+            monitor = db.execute("SELECT google_check_name FROM monitors WHERE id = ? AND account_id = ?",
+                                 (monitor_id, user["id"])).fetchone()
+        if monitor is None:
             raise HTTPException(404, "Monitor not found.")
+        if monitor["google_check_name"]:
+            try:
+                delete_check(monitor["google_check_name"])
+            except Exception as error:
+                logger.warning("Google check deletion failed (%s)", type(error).__name__)
+                raise HTTPException(502, "Could not delete the Google uptime check. The monitor was kept.") from None
+        with store.connect() as db:
+            db.execute("DELETE FROM monitors WHERE id = ? AND account_id = ?", (monitor_id, user["id"]))
     return {}
 
 

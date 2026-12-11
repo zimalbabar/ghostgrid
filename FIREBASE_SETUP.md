@@ -14,7 +14,7 @@ GhostGrid now uses Firebase Authentication when `NEXT_PUBLIC_FIREBASE_API_KEY` i
 
 ## 2. Configure the local project
 
-1. Copy `.env.example` to `.env` in the repository root. Set `GHOSTGRID_FIREBASE_PROJECT` to the project ID and `GHOSTGRID_ADMIN_EMAILS` to the exact email address allowed to administer GhostGrid. Comma-separate addresses if needed.
+1. Copy `.env.example` to `.env` in the repository root. Set `GHOSTGRID_FIREBASE_PROJECT` to the project ID. Registered Firebase users can sign in with an email address and access their own Workspace.
 2. Copy `frontend/.env.local.example` to `frontend/.env.local` and fill the Web app values plus the public VAPID key. Firebase web config and the API key are designed to be public; restrict the API key to the Identity Toolkit API and your development/production web domains in Google Cloud Credentials.
 3. Install the optional Google backend dependencies:
 
@@ -29,7 +29,7 @@ GhostGrid now uses Firebase Authentication when `NEXT_PUBLIC_FIREBASE_API_KEY` i
    ```
 
    The selected Google identity needs access to the Firebase project. Restart both FastAPI and Next.js after changing environment files.
-5. Open the app, create the admin account using the allowlisted email, then sign in. Use **Enable incident alerts** and allow browser notifications. Notifications require HTTPS in production; localhost is accepted by browsers for development.
+5. Open the app, create a Firebase account through GhostGrid or sign in with an existing Firebase account. Use **Enable incident alerts** and allow browser notifications. Notifications require HTTPS in production; localhost is accepted by browsers for development.
 6. Add a monitor for an HTTPS endpoint you control, make it return a non-2xx response, and wait for two failed checks. The incident should appear in SQLite and Firestore, and the browser should receive an alert. Restore that same endpoint to 2xx; after two successful checks GhostGrid records recovery and sends a recovery alert.
 
 ## 3. Optional Cloud Monitoring and Logging

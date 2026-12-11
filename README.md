@@ -69,3 +69,52 @@ For a managed SaaS deployment, run Next.js and FastAPI as Cloud Run services, mi
 
 The panel reads recent public-URL check results, one latest sample per Google checker location. It displays source timestamps and caches reads for 30 seconds. Google measurements and the simulator's local checks are independent. Provisioning checks per SaaS tenant and correlating the two signals into incidents are future work.
 # ghostgrid
+
+### Google uptime checks for Workspace monitors
+
+To enable Google checks alongside GhostGrid’s local probes, set `GHOSTGRID_GCM_WORKSPACE=1`
+and `GHOSTGRID_GCP_PROJECT` in the root `.env`, then restart FastAPI. Install the
+optional Google requirements and give the backend identity Monitoring Viewer,
+Monitoring Uptime Check Configurations Editor, and Service Usage Consumer on the
+selected project. Each registered Workspace URL gets a Google check with a one-minute
+period, including monitors already in SQLite. Google’s first results can take a few
+minutes. Expand the Google uptime cell to see regional readings and timestamps.
+
+GhostGrid’s local checks drive incident history and push alerts. Google runs the
+additional checks independently, including when GhostGrid is stopped. Use **Remove**
+to delete the Google check and its Workspace monitor. Turning off the feature pauses
+provisioning and reads by GhostGrid. Use Remove or the Google Cloud console to stop
+checks already provisioned. Run one backend worker against this SQLite database.
+
+### Deploy the full Workspace on one VM
+
+The Compose stack runs Next.js, the full FastAPI app, and Caddy on one host.
+SQLite uses the named `ghostgrid-data` volume. Keep one backend replica and
+preserve that volume across deployments. The original `Dockerfile` is still
+the standalone simulator image.
+
+1. Use a VM with Docker Engine and Compose installed. Point an HTTPS hostname
+   at the VM and allow inbound TCP 80 and 443. If another reverse proxy already
+   owns those ports, route `/api/*` to FastAPI and other traffic to Next.js on
+   its private network instead of starting the bundled Caddy service.
+2. Prepare the root `.env` for FastAPI with your Firebase project and any optional
+   Gemini and Monitoring settings. Set `GHOSTGRID_HOST` to the public hostname.
+   Put the six public Firebase web values in `frontend/.env.local`. Keep the
+   Gemini key and backend credentials out of the frontend environment file.
+3. On Compute Engine, attach a dedicated service account with the
+   `cloud-platform` scope. Give it Firebase Authentication Viewer on the Firebase
+   project, Cloud Datastore User for incident storage, and Firebase Cloud
+   Messaging Admin if sending alerts. Give it Monitoring Viewer and Service
+   Usage Consumer on the monitoring project, plus Monitoring Uptime Check
+   Configurations Editor if enabling Workspace Google checks. Omit any local
+   `GOOGLE_APPLICATION_CREDENTIALS` path when using the VM identity.
+4. From the project root, run:
+
+   ```sh
+   docker compose --env-file .env --env-file frontend/.env.local up -d --build
+   ```
+
+   Open the HTTPS hostname and verify sign-in, monitor updates, and the Google
+   uptime column if enabled. A fresh volume starts with an empty Workspace
+   database. To keep local monitors, restore a consistent SQLite backup into
+   the volume before starting FastAPI.

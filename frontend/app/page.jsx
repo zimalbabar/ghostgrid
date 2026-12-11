@@ -110,6 +110,22 @@ function IncidentDiagnosis({ id }) {
   </div>;
 }
 
+function GoogleMonitorReadings({ reading }) {
+  if (reading.status !== 'ready') {
+    const labels = { pending: 'Setting up', no_data: 'Waiting for readings', unavailable: 'Unavailable' };
+    return <span>{labels[reading.status]}</span>;
+  }
+  const passed = reading.regions.filter(region => region.passed).length;
+  return <details>
+    <summary className={passed === reading.regions.length ? 'healthy' : 'failed'}>
+      {passed}/{reading.regions.length} regions passed
+    </summary>
+    <ul>{reading.regions.map(region => <li key={region.region}>
+      {region.region} · {region.passed ? 'Passed' : 'Failed'} · {new Date(region.observedAt).toLocaleTimeString()}
+    </li>)}</ul>
+  </details>;
+}
+
 export default function Workspace() {
   const [workspace, setWorkspace] = useState(null);
   const [loaded, setLoaded] = useState(false);
@@ -120,7 +136,7 @@ export default function Workspace() {
   const monitorDialog = useRef(null);
   const signedIn = Boolean(workspace);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (showAuthError = false) => {
     const version = ++revision.current;
     try {
       const result = await api('workspace');
@@ -128,7 +144,7 @@ export default function Workspace() {
     } catch (failure) {
       if (version !== revision.current) return;
       if (failure.status === 401) setWorkspace(null);
-      else setError(failure.message);
+      if (failure.status !== 401 || showAuthError) setError(failure.message);
     } finally {
       if (version === revision.current) setLoaded(true);
     }
@@ -150,7 +166,7 @@ export default function Workspace() {
       try {
         await firebasePasswordAuth(values.email, values.password, path === 'signup');
         form.reset();
-        await refresh();
+        await refresh(true);
       } catch (failure) { setError(failure.message); }
       finally { setBusy(false); }
       return;
@@ -168,6 +184,20 @@ export default function Workspace() {
     try {
       await api(path, 'POST', body);
       await success();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeMonitor(monitor) {
+    if (!window.confirm(`Remove "${monitor.name}" and stop monitoring its endpoint?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api('monitors/' + monitor.id, 'DELETE');
+      await refresh();
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -256,13 +286,18 @@ export default function Workspace() {
           {monitors.length ? <div className="table-scroll">
             <table className="monitor-table">
               <thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th>
-                <th scope="col">Response</th><th scope="col">Last check</th></tr></thead>
+                <th scope="col">Response</th><th scope="col">Last check</th>
+                {workspace.google_uptime_enabled && <th scope="col">Google uptime</th>}
+                <th scope="col">Actions</th></tr></thead>
               <tbody>{monitors.map(m => <tr key={m.id}>
                 <th scope="row"><span>{m.name}</span><small title={m.url}>{m.url}</small></th>
                 <td><strong className={`state ${m.state === 'down' ? 'failed' : m.state}`}>{states[m.state]}</strong></td>
                 <td>{m.checked_at ? <>{m.error ?? 'HTTP ' + m.http_code}<small>{m.latency} ms</small></> : '—'}</td>
                 <td>{m.checked_at ? <time dateTime={new Date(m.checked_at).toISOString()}>
                   {new Date(m.checked_at).toLocaleTimeString()}</time> : '—'}</td>
+                {workspace.google_uptime_enabled && <td><GoogleMonitorReadings reading={m.google_uptime} /></td>}
+                <td><button type="button" disabled={busy} onClick={() => removeMonitor(m)}
+                  aria-label={`Remove ${m.name}`}>Remove</button></td>
               </tr>)}</tbody>
             </table>
           </div> : <p className="empty-state">Add a health endpoint to start monitoring.</p>}

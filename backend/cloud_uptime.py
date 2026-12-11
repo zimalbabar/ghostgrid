@@ -9,10 +9,15 @@ def valid_config(project, check_id):
 
 
 @lru_cache(maxsize=1)
-def monitoring_client():
+def monitoring_client(project):
     from google.cloud import monitoring_v3
 
-    return monitoring_v3.MetricServiceClient()
+    import google.auth
+
+    credentials, _ = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/cloud-platform"], quota_project_id=project
+    )
+    return monitoring_v3.MetricServiceClient(credentials=credentials)
 
 
 def read_uptime(project, check_id):
@@ -30,7 +35,7 @@ def read_uptime(project, check_id):
         "view": monitoring_v3.ListTimeSeriesRequest.TimeSeriesView.FULL,
     }
     regions = {}
-    for series in monitoring_client().list_time_series(request=request, timeout=5, retry=None):
+    for series in monitoring_client(project).list_time_series(request=request, timeout=5, retry=None):
         region = series.metric.labels.get("checker_location")
         if not region or not series.points:
             continue

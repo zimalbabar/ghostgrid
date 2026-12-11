@@ -36,6 +36,11 @@ class Store:
                 CREATE INDEX IF NOT EXISTS next_monitor_check ON monitors(next_check);
             """)
 
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(monitors)")}
+            if "google_check_name" not in columns:
+                db.execute("ALTER TABLE monitors ADD COLUMN google_check_name TEXT")
+
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path)

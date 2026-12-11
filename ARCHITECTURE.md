@@ -32,7 +32,7 @@ The local path remains the default when Firebase settings are empty. With Fireba
 
 ## Intended rollout
 
-1. Configure Firebase credentials and an admin allowlist using [FIREBASE_SETUP.md](FIREBASE_SETUP.md).
+1. Configure Firebase credentials using [FIREBASE_SETUP.md](FIREBASE_SETUP.md).
 2. Replace local monitor/check storage with a shared database before scaling beyond one FastAPI process; SQLite remains single-instance storage.
 3. Keep the university simulator in-process for the prototype. Cloud Monitoring remains an independent public uptime signal.
 4. Tailwind is not yet installed; the frontend still uses its existing CSS. HTTPX is used for the simulator's internal health checks; public user-supplied endpoints keep the pinned HTTPS probe to retain SSRF protections.

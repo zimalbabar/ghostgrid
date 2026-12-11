@@ -34,7 +34,7 @@ def gemini_summary(api_key, evidence, recovered):
         headers={"x-goog-api-key": api_key, "Content-Type": "application/json", "Api-Revision": "2026-05-20"},
     )
     try:
-        with urlopen(request, timeout=8) as response:
+        with urlopen(request, timeout=30) as response:
             result = json.loads(response.read(256_000))
         steps = result.get("steps", [])
         text = " ".join(
