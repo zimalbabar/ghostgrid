@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import DashboardShell from './dashboard-shell';
 
 async function api(path, method = 'GET', body) {
   const send = token => fetch('/api/app/' + path, {
@@ -112,10 +113,11 @@ function IncidentDiagnosis({ id }) {
 export default function Workspace() {
   const [workspace, setWorkspace] = useState(null);
   const [loaded, setLoaded] = useState(false);
-  const [signIn, setSignIn] = useState(false);
+  const [signIn, setSignIn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const revision = useRef(0);
+  const monitorDialog = useRef(null);
   const signedIn = Boolean(workspace);
 
   const refresh = useCallback(async () => {
@@ -155,6 +157,7 @@ export default function Workspace() {
     }
     await mutate(path, values, async () => {
       form.reset();
+      if (path === 'monitors') monitorDialog.current?.close();
       await refresh();
     });
   }
@@ -186,37 +189,69 @@ export default function Workspace() {
   const incidents = workspace?.incidents ?? [];
   const states = { pending: 'Waiting for confirmation', healthy: 'Healthy', down: 'Down' };
 
-  return <main>
-    <header><div className="brand"><span className="mark" aria-hidden="true">◈</span> GhostGrid</div>
-      <div className="actions"><Link href="/demo">Simulator</Link>{signedIn && firebaseApiKey && <Notifications onError={setError} />}{signedIn && <button disabled={busy} onClick={logout}>Sign out</button>}</div>
-    </header>
-    <section className="intro"><h1>{signedIn ? 'Your monitors' : 'Service monitoring'}</h1>
-      <p>{workspace?.email ?? 'Track endpoint health, outages, and recovery.'}</p>
+  const healthyCount = monitors.filter(m => m.state === 'healthy').length;
+  const downCount = monitors.filter(m => m.state === 'down').length;
+  const openCount = incidents.filter(i => !i.closed_at).length;
+
+  if (!signedIn) return <div className="access-layout">
+    <main className="access-main">
+      <Link className="brand access-brand" href="/">
+        <span className="brand-icon" aria-hidden="true">◈</span> GhostGrid
+      </Link>
+      <section className="access-content" aria-labelledby="access-title">
+        <h1 id="access-title">{signIn ? 'Sign in to GhostGrid' : 'Create your workspace'}</h1>
+        <p>{signIn ? 'View your monitors and incident history.' : 'Set up a workspace to monitor your HTTPS endpoints.'}</p>
+        {error && <p id="message" role="status">{error}</p>}
+        {!loaded ? <p role="status">Loading workspace…</p> :
+          <form onSubmit={event => submit(event, signIn ? 'login' : 'signup')}>
+            <label>Email<input type="email" name="email" autoComplete="email" maxLength={254}
+              placeholder="you@example.com" required /></label>
+            <label>Password<input type="password" name="password"
+              autoComplete={signIn ? 'current-password' : 'new-password'}
+              minLength={signIn ? undefined : 12} maxLength={128} required /></label>
+            <button className="primary" disabled={busy}>
+              {busy ? 'Please wait…' : signIn ? 'Sign in' : 'Create workspace'}
+            </button>
+            <button className="access-switch" type="button" disabled={busy}
+              onClick={() => { setSignIn(!signIn); setError(''); }}>
+              {signIn ? 'Create an account' : 'Use an existing account'}
+            </button>
+          </form>}
+      </section>
+    </main>
+    <aside className="access-demo" aria-labelledby="access-demo-title">
+      <div className="access-demo-content">
+        <h2 id="access-demo-title">See how an outage spreads</h2>
+        <p>In the simulator, failing Authentication interrupts student login while the gateway stays reachable.</p>
+        <dl className="access-preview" aria-label="Example simulator incident">
+          <div><dt>API Gateway</dt><dd className="state healthy">Reachable</dd></div>
+          <div><dt>Authentication</dt><dd className="state failed">Failed</dd></div>
+          <div><dt>Student login</dt><dd className="state degraded">Affected</dd></div>
+        </dl>
+        <Link className="demo-link" href="/demo">Open simulator <span aria-hidden="true">↗</span></Link>
+      </div>
+    </aside>
+  </div>;
+
+  return <DashboardShell page="workspace" email={workspace.email} actions={<>
+    {firebaseApiKey && <Notifications onError={setError} />}
+    <button disabled={busy} onClick={logout}>Sign out</button>
+  </>}>
+    <section className="intro page-heading">
+      <div><h1>Workspace</h1><p>Monitor HTTPS endpoints and review incidents.</p></div>
+      <button className="primary" onClick={() => {
+        setError('');
+        monitorDialog.current?.showModal();
+      }}>Add monitor</button>
     </section>
     {error && <p id="message" role="status">{error}</p>}
-    {!loaded && <p role="status">Loading workspace…</p>}
-    {loaded && !signedIn && <section className="panel" id="access">
-      <h2>{signIn ? 'Sign in' : 'Create your workspace'}</h2>
-      <form onSubmit={event => submit(event, signIn ? 'login' : 'signup')}>
-        <label>Email<input type="email" name="email" autoComplete="email" maxLength={254} required /></label>
-        <label>Password<input type="password" name="password" autoComplete={signIn ? 'current-password' : 'new-password'}
-          minLength={12} maxLength={128} required /></label>
-        <div className="actions">
-          <button className="primary" disabled={busy}>{signIn ? 'Sign in' : 'Create workspace'}</button>
-          <button type="button" disabled={busy} onClick={() => { setSignIn(!signIn); setError(''); }}>
-            {signIn ? 'Create an account' : 'Use an existing account'}
-          </button>
-        </div>
-      </form>
-    </section>}
-    {signedIn && <>
       <section className="overview workspace-summary" aria-label="Workspace status">
         <div><span>Monitors</span><strong>{monitors.length}</strong></div>
-        <div><span>Healthy</span><strong>{monitors.filter(m => m.state === 'healthy').length}</strong></div>
-        <div><span>Down</span><strong>{monitors.filter(m => m.state === 'down').length}</strong></div>
+        <div><span>Healthy</span><strong className="healthy">{healthyCount}</strong></div>
+        <div><span>Down</span><strong className={downCount ? "failed" : undefined}>{downCount}</strong></div>
+        <div><span>Open incidents</span><strong>{openCount}</strong></div>
       </section>
-      <div className="workspace-columns">
-        <section className="panel monitor-panel" aria-labelledby="monitors-heading">
+      <section className="panel monitor-panel" aria-labelledby="monitors-heading">
           <h2 id="monitors-heading">Monitors</h2>
           {monitors.length ? <div className="table-scroll">
             <table className="monitor-table">
@@ -232,14 +267,20 @@ export default function Workspace() {
             </table>
           </div> : <p className="empty-state">Add a health endpoint to start monitoring.</p>}
         </section>
-        <section className="panel"><h2>Add an HTTPS monitor</h2>
-          <form onSubmit={event => submit(event, 'monitors')}>
-            <label>Name<input name="name" maxLength={80} required placeholder="Public API" /></label>
-            <label>Health endpoint<input name="url" type="url" maxLength={1024} required placeholder="https://api.yoursite.com/health" /></label>
+      <dialog ref={monitorDialog} aria-labelledby="add-monitor-heading"
+        onClose={() => setError('')}>
+        <h2 id="add-monitor-heading">Add an HTTPS monitor</h2>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <form onSubmit={event => submit(event, 'monitors')}>
+          <label>Name<input name="name" maxLength={80} required placeholder="Public API" /></label>
+          <label>Health endpoint<input name="url" type="url" maxLength={1024} required
+            placeholder="https://api.yoursite.com/health" /></label>
+          <div className="actions dialog-actions">
+            <button type="button" disabled={busy} onClick={() => monitorDialog.current?.close()}>Cancel</button>
             <button className="primary" disabled={busy}>Add monitor</button>
-          </form>
-        </section>
-      </div>
+          </div>
+        </form>
+      </dialog>
       <section className="panel incident-section incident-panel"><h2>Incident history</h2><div className="monitor-list">
         {incidents.map(i => <article key={i.id}><div className="monitor-heading">
             <h3>{i.name}</h3>
@@ -250,6 +291,5 @@ export default function Workspace() {
         </article>)}
         {!incidents.length && <p className="empty-state">No incidents recorded.</p>}
       </div></section>
-    </>}
-  </main>;
+  </DashboardShell>;
 }

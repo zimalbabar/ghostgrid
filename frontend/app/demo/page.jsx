@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import DashboardShell from '../dashboard-shell';
 import GoogleUptime from './google-uptime';
 
 export default function Demo() {
@@ -69,10 +69,18 @@ export default function Demo() {
   const overall = services.some(service => ['Failed', 'Degraded'].includes(service.status)) ? 'Degraded'
     : services.length && services.every(service => service.status === 'Healthy') ? 'Operational' : 'Checking…';
 
-  return <main>
-    <header><div className="brand"><span className="mark" aria-hidden="true">◈</span> GhostGrid</div><Link href="/">Workspace</Link></header>
-    <section className="intro"><h1>Infrastructure simulator</h1><p>HTTP health checks for five simulated university services.</p>
+  return <DashboardShell page="simulator">
+    <section className="intro page-heading">
+      <div><h1>Infrastructure simulator</h1><p>HTTP health checks for five simulated university services.</p></div>
+      <div className="actions">
+        <button disabled={busy} onClick={() => control('DELETE', 'Healthy')}>Restore service</button>
+        <button className="primary" disabled={busy} onClick={() => control('POST', 'Failed')}>Simulate failure</button>
+      </div>
     </section>
+    {(statusError || controlError || requested) && <p role="status" className="simulator-feedback">
+      {statusError || controlError || (auth?.status === requested
+        ? 'Authentication status confirmed: ' + requested.toLowerCase() : 'Waiting for the monitor to confirm the change…')}
+    </p>}
     <section className="overview demo-summary" aria-label="Demo status">
       <div><span>Gateway reachability</span><strong>{gateway?.status === 'Healthy' ? 'Reachable'
         : gateway?.status === 'Failed' ? 'Unreachable' : 'Checking…'}</strong></div>
@@ -96,19 +104,15 @@ export default function Demo() {
       {incident && !incident.recoveredAt && explanation?.incidentId === incident.id &&
         <p role="status">{explanation.source === 'vertex' ? 'Gemini on Vertex AI · ' : ''}{explanation.text}</p>}
     </section>}
-    <div className="lower">
-      <section><h2>Service dependencies</h2><ul>
-        {Object.entries(dependencies).map(([service, deps]) => <li key={service}>
-          {services.find(item => item.id === service)?.name} depends on {deps.map(dep =>
-            services.find(item => item.id === dep)?.name).join(' and ')}.
-        </li>)}
-      </ul></section>
-      <section><h2>Demo controls</h2><div className="actions">
-        <button disabled={busy} onClick={() => control('POST', 'Failed')}>Simulate failure</button>
-        <button disabled={busy} onClick={() => control('DELETE', 'Healthy')}>Restore service</button>
-      </div><p role="status">{statusError || controlError || (requested && (auth?.status === requested
-        ? 'Authentication status confirmed: ' + requested.toLowerCase() : 'Waiting for the monitor to confirm the change…'))}</p></section>
-    </div>
+    {Object.keys(dependencies).length > 0 && <section className="panel">
+      <h2>Service dependencies</h2>
+      <dl className="dependency-list">
+        {Object.entries(dependencies).map(([service, deps]) => <div key={service}>
+          <dt>{services.find(item => item.id === service)?.name}</dt>
+          <dd>{deps.map(dep => services.find(item => item.id === dep)?.name).join(', ')}</dd>
+        </div>)}
+      </dl>
+    </section>}
     <GoogleUptime />
-  </main>;
+  </DashboardShell>;
 }
