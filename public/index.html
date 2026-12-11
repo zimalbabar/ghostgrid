@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GhostGrid | Infrastructure Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><div class="brand"><span class="mark" aria-hidden="true">◈</span> GhostGrid</div><span class="tag">LOCAL SIMULATION</span></header>
+    <section class="intro">
+      <p class="eyebrow">UNIVERSITY LEARNING PLATFORM</p>
+      <h1>Infrastructure Monitor</h1>
+      <p>Live HTTP health checks for five simulated services.</p>
+    </section>
+    <section class="overview" aria-label="System status">
+      <div><span>Gateway reachability</span><strong id="gateway">Checking…</strong></div>
+      <div><span>Service health</span><strong id="overall">Checking…</strong></div>
+      <div><span>Last check</span><strong id="time">—</strong></div>
+    </section>
+    <section aria-labelledby="services-title">
+      <h2 id="services-title">Services</h2>
+      <div id="services" class="services"></div>
+    </section>
+    <div class="lower">
+      <section aria-labelledby="dependencies-title">
+        <h2 id="dependencies-title">Service dependencies</h2>
+        <ul id="dependencies"></ul>
+      </section>
+      <section aria-labelledby="controls-title">
+        <h2 id="controls-title">Demo controls</h2>
+        <p>Change Authentication’s health response and watch the monitor detect it.</p>
+        <div class="actions"><button id="fail">Simulate failure</button><button id="restore">Restore service</button></div>
+        <p id="feedback" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

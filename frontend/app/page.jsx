@@ -210,20 +210,28 @@ export default function Workspace() {
       </form>
     </section>}
     {signedIn && <>
-      <section className="overview" aria-label="Workspace status">
+      <section className="overview workspace-summary" aria-label="Workspace status">
         <div><span>Monitors</span><strong>{monitors.length}</strong></div>
         <div><span>Healthy</span><strong>{monitors.filter(m => m.state === 'healthy').length}</strong></div>
         <div><span>Down</span><strong>{monitors.filter(m => m.state === 'down').length}</strong></div>
       </section>
       <div className="workspace-columns">
-        <section><h2>Monitors</h2><div className="monitor-list">
-          {monitors.map(m => <article key={m.id}>
-            <h3>{m.name}</h3><p>{m.url}</p>
-            <strong className={m.state === 'down' ? 'failed' : m.state}>{states[m.state]}</strong>
-            {m.checked_at && <small>{m.error ?? 'HTTP ' + m.http_code} · {m.latency} ms · {new Date(m.checked_at).toLocaleTimeString()}</small>}
-          </article>)}
-          {!monitors.length && <p>Add a health endpoint to start monitoring.</p>}
-        </div></section>
+        <section className="panel monitor-panel" aria-labelledby="monitors-heading">
+          <h2 id="monitors-heading">Monitors</h2>
+          {monitors.length ? <div className="table-scroll">
+            <table className="monitor-table">
+              <thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th>
+                <th scope="col">Response</th><th scope="col">Last check</th></tr></thead>
+              <tbody>{monitors.map(m => <tr key={m.id}>
+                <th scope="row"><span>{m.name}</span><small title={m.url}>{m.url}</small></th>
+                <td><strong className={`state ${m.state === 'down' ? 'failed' : m.state}`}>{states[m.state]}</strong></td>
+                <td>{m.checked_at ? <>{m.error ?? 'HTTP ' + m.http_code}<small>{m.latency} ms</small></> : '—'}</td>
+                <td>{m.checked_at ? <time dateTime={new Date(m.checked_at).toISOString()}>
+                  {new Date(m.checked_at).toLocaleTimeString()}</time> : '—'}</td>
+              </tr>)}</tbody>
+            </table>
+          </div> : <p className="empty-state">Add a health endpoint to start monitoring.</p>}
+        </section>
         <section className="panel"><h2>Add an HTTPS monitor</h2>
           <form onSubmit={event => submit(event, 'monitors')}>
             <label>Name<input name="name" maxLength={80} required placeholder="Public API" /></label>
@@ -232,13 +240,15 @@ export default function Workspace() {
           </form>
         </section>
       </div>
-      <section className="incident-section"><h2>Incident history</h2><div className="monitor-list">
-        {incidents.map(i => <article key={i.id}><h3>{i.name}</h3>
+      <section className="panel incident-section incident-panel"><h2>Incident history</h2><div className="monitor-list">
+        {incidents.map(i => <article key={i.id}><div className="monitor-heading">
+            <h3>{i.name}</h3>
+            <strong className={`state ${i.closed_at ? 'healthy' : 'failed'}`}>{i.closed_at ? 'Recovered' : 'Open'} · {i.evidence}</strong>
+          </div>
           <p>Opened {new Date(i.opened_at).toLocaleString()}{i.closed_at && ' · Recovered ' + new Date(i.closed_at).toLocaleString()}</p>
-          <strong className={i.closed_at ? 'healthy' : 'failed'}>{i.closed_at ? 'Recovered' : 'Open'} · {i.evidence}</strong>
           <IncidentDiagnosis key={i.closed_at ?? 'open'} id={i.id} />
         </article>)}
-        {!incidents.length && <p>No incidents recorded.</p>}
+        {!incidents.length && <p className="empty-state">No incidents recorded.</p>}
       </div></section>
     </>}
   </main>;

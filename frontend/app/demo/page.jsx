@@ -70,17 +70,16 @@ export default function Demo() {
     : services.length && services.every(service => service.status === 'Healthy') ? 'Operational' : 'Checking…';
 
   return <main>
-    <header><div className="brand">◈ GhostGrid</div><Link href="/">Workspace</Link></header>
-    <section className="intro"><p className="eyebrow">UNIVERSITY LEARNING PLATFORM</p>
-      <h1>Infrastructure Monitor</h1><p>Live HTTP health checks for five simulated services.</p>
+    <header><div className="brand"><span className="mark" aria-hidden="true">◈</span> GhostGrid</div><Link href="/">Workspace</Link></header>
+    <section className="intro"><h1>Infrastructure simulator</h1><p>HTTP health checks for five simulated university services.</p>
     </section>
-    <section className="overview" aria-label="Demo status">
+    <section className="overview demo-summary" aria-label="Demo status">
       <div><span>Gateway reachability</span><strong>{gateway?.status === 'Healthy' ? 'Reachable'
         : gateway?.status === 'Failed' ? 'Unreachable' : 'Checking…'}</strong></div>
       <div><span>Service health</span><strong>{overall}</strong></div>
     </section>
     <div className="services">{services.map(service => <article key={service.id}>
-      <h3>{service.name}</h3><strong className={service.status.toLowerCase()}>{service.status}</strong>
+      <h3>{service.name}</h3><strong className={`state ${service.status.toLowerCase()}`}>{service.status}</strong>
       <small>{service.code ? 'HTTP ' + service.code : 'No HTTP response'} · {service.latencyMs} ms</small>
     </article>)}</div>
     {login && <section className="demo-evidence">

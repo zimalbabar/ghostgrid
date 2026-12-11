@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GhostGrid | Service Monitoring</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/workspace.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand"><span class="mark" aria-hidden="true">◈</span> GhostGrid</div>
+      <button id="sign-out" hidden>Sign out</button>
+    </header>
+    <section class="intro">
+      <h1 id="page-title">Service monitoring</h1>
+      <p id="subtitle">Track endpoint health and see when a failure started and recovered.</p>
+    </section>
+    <p id="message" role="status" hidden></p>
+    <section id="access" class="panel" hidden>
+      <h2 id="access-title">Create your workspace</h2>
+      <form id="access-form">
+        <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+        <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+        <div class="actions">
+          <button class="primary" id="access-submit">Create workspace</button>
+          <button type="button" id="access-switch">Use an existing account</button>
+        </div>
+      </form>
+    </section>
+    <div id="workspace" hidden>
+      <section class="overview" aria-label="Workspace status">
+        <div><span>Monitors</span><strong id="total">0</strong></div>
+        <div><span>Healthy</span><strong id="healthy">0</strong></div>
+        <div><span>Down</span><strong id="down">0</strong></div>
+      </section>
+      <div class="workspace-columns">
+        <section aria-labelledby="monitor-title">
+          <h2 id="monitor-title">Monitors</h2>
+          <div id="monitor-list" class="monitor-list"></div>
+        </section>
+        <section class="panel" aria-labelledby="add-title">
+          <h2 id="add-title">Add an HTTPS monitor</h2>
+          <form id="monitor-form">
+            <label>Name<input name="name" maxlength="80" required placeholder="Public API"></label>
+            <label>Health endpoint<input name="url" type="url" maxlength="1024" required placeholder="https://api.yoursite.com/health"></label>
+            <button class="primary">Add monitor</button>
+          </form>
+        </section>
+      </div>
+      <section class="incident-section" aria-labelledby="incident-title">
+        <h2 id="incident-title">Incident history</h2>
+        <div id="incident-list" class="monitor-list"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
