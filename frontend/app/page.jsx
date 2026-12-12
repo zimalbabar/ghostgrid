@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import DashboardShell from './dashboard-shell';
+import DashboardShell from '../components/dashboard-shell';
 
 async function api(path, method = 'GET', body) {
   const send = token => fetch('/api/app/' + path, {
@@ -101,7 +101,7 @@ function IncidentDiagnosis({ id }) {
   }
 
   return <div className="diagnosis">
-    <button disabled={pending} onClick={explain}>{pending ? 'Analyzing…' : 'Explain incident'}</button>
+    <button disabled={pending} onClick={explain}><span className="explain-icon" aria-hidden="true">✧</span> {pending ? 'Analyzing…' : 'Explain incident'}</button>
     {error && <p role="status">{error}</p>}
     {result && <div role="status">
       <strong>{result.source === 'gemini' ? 'Gemini explanation' : 'Local explanation'}</strong>
@@ -116,8 +116,10 @@ function GoogleMonitorReadings({ reading }) {
     return <span>{labels[reading.status]}</span>;
   }
   const passed = reading.regions.filter(region => region.passed).length;
-  return <details>
+  return <details className="uptime-readings">
     <summary className={passed === reading.regions.length ? 'healthy' : 'failed'}>
+      <span className="region-bars" aria-hidden="true">{reading.regions.map(region =>
+        <span key={region.region} className={region.passed ? 'healthy' : 'failed'} />)}</span>
       {passed}/{reading.regions.length} regions passed
     </summary>
     <ul>{reading.regions.map(region => <li key={region.region}>
@@ -130,6 +132,8 @@ export default function Workspace() {
   const [workspace, setWorkspace] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [signIn, setSignIn] = useState(true);
+  const [showPassword, setShowPassword] = useState(false);
+  const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const revision = useRef(0);
@@ -212,6 +216,8 @@ export default function Workspace() {
       revision.current++;
       setWorkspace(null);
       setSignIn(true);
+      setFilter('');
+      setShowPassword(false);
     });
   }
 
@@ -219,6 +225,9 @@ export default function Workspace() {
   const incidents = workspace?.incidents ?? [];
   const states = { pending: 'Waiting for confirmation', healthy: 'Healthy', down: 'Down' };
 
+  const query = filter.trim().toLowerCase();
+  const visibleMonitors = monitors.filter(m => `${m.name} ${m.url}`.toLowerCase().includes(query));
+  const regionCount = new Set(monitors.flatMap(m => m.google_uptime?.regions?.map(r => r.region) ?? [])).size;
   const healthyCount = monitors.filter(m => m.state === 'healthy').length;
   const downCount = monitors.filter(m => m.state === 'down').length;
   const openCount = incidents.filter(i => !i.closed_at).length;
@@ -236,9 +245,12 @@ export default function Workspace() {
           <form onSubmit={event => submit(event, signIn ? 'login' : 'signup')}>
             <label>Email<input type="email" name="email" autoComplete="email" maxLength={254}
               placeholder="you@example.com" required /></label>
-            <label>Password<input type="password" name="password"
+            <div className="password-field"><label>Password<input type={showPassword ? "text" : "password"} name="password" placeholder="Enter your password"
               autoComplete={signIn ? 'current-password' : 'new-password'}
               minLength={signIn ? undefined : 12} maxLength={128} required /></label>
+              <button type="button" className="password-toggle" aria-pressed={showPassword}
+                onClick={() => setShowPassword(!showPassword)}>Show password</button>
+            </div>
             <button className="primary" disabled={busy}>
               {busy ? 'Please wait…' : signIn ? 'Sign in' : 'Create workspace'}
             </button>
@@ -251,56 +263,62 @@ export default function Workspace() {
     </main>
     <aside className="access-demo" aria-labelledby="access-demo-title">
       <div className="access-demo-content">
+        <p className="simulator-label">Outage simulator</p>
         <h2 id="access-demo-title">See how an outage spreads</h2>
         <p>In the simulator, failing Authentication interrupts student login while the gateway stays reachable.</p>
+        <div className="trace-card"><div className="trace-heading"><strong>Dependency trace</strong><span>3 services</span></div>
         <dl className="access-preview" aria-label="Example simulator incident">
-          <div><dt>API Gateway</dt><dd className="state healthy">Reachable</dd></div>
-          <div><dt>Authentication</dt><dd className="state failed">Failed</dd></div>
-          <div><dt>Student login</dt><dd className="state degraded">Affected</dd></div>
-        </dl>
+          <div><dt>API Gateway<small>Responding to checks</small></dt><dd className="state healthy">Reachable</dd></div>
+          <div><dt>Authentication<small>HTTP 503</small></dt><dd className="state failed">Failed</dd></div>
+          <div><dt>Student login<small>Blocked upstream</small></dt><dd className="state degraded">Affected</dd></div>
+        </dl></div>
         <Link className="demo-link" href="/demo">Open simulator <span aria-hidden="true">↗</span></Link>
       </div>
     </aside>
   </div>;
 
-  return <DashboardShell page="workspace" email={workspace.email} actions={<>
+  return <DashboardShell page="workspace" email={workspace.email} status={regionCount > 0 && workspace.google_uptime_enabled ? <span className="state healthy">{regionCount} Google Cloud regions reporting</span> : null} actions={<>
     {firebaseApiKey && <Notifications onError={setError} />}
     <button disabled={busy} onClick={logout}>Sign out</button>
   </>}>
     <section className="intro page-heading">
-      <div><h1>Workspace</h1><p>Monitor HTTPS endpoints and review incidents.</p></div>
+      <div><h1>Workspace</h1><p>Monitor HTTPS endpoints and review incidents across your workspace.</p></div>
       <button className="primary" onClick={() => {
         setError('');
         monitorDialog.current?.showModal();
-      }}>Add monitor</button>
+      }}><span aria-hidden="true">＋</span> Add monitor</button>
     </section>
     {error && <p id="message" role="status">{error}</p>}
       <section className="overview workspace-summary" aria-label="Workspace status">
-        <div><span>Monitors</span><strong>{monitors.length}</strong></div>
-        <div><span>Healthy</span><strong className="healthy">{healthyCount}</strong></div>
-        <div><span>Down</span><strong className={downCount ? "failed" : undefined}>{downCount}</strong></div>
-        <div><span>Open incidents</span><strong>{openCount}</strong></div>
+        <div><span>Monitors</span><div><strong>{monitors.length}</strong><span>HTTPS endpoints</span></div></div>
+        <div><span>Healthy</span><div><strong className="healthy">{healthyCount}</strong><span>{monitors.length ? Math.round(100 * healthyCount / monitors.length) + "% passing" : "No monitors"}</span></div></div>
+        <div><span>Down</span><div><strong className="failed">{downCount}</strong><span>Failing checks</span></div></div>
+        <div><span>Open incidents</span><div><strong>{openCount}</strong><span>Unresolved</span></div></div>
       </section>
-      <section className="panel monitor-panel" aria-labelledby="monitors-heading">
-          <h2 id="monitors-heading">Monitors</h2>
-          {monitors.length ? <div className="table-scroll">
+      <section className="workspace-monitors" aria-labelledby="monitors-heading">
+          <div className="section-toolbar">
+            <h2 id="monitors-heading">Monitors <span className="count-badge">{monitors.length}</span></h2>
+            <input type="search" aria-label="Filter endpoints" placeholder="Filter endpoints…"
+              value={filter} onChange={event => setFilter(event.target.value)} />
+          </div>
+          {visibleMonitors.length ? <div className="panel monitor-panel table-scroll">
             <table className="monitor-table">
               <thead><tr><th scope="col">Endpoint</th><th scope="col">Status</th>
                 <th scope="col">Response</th><th scope="col">Last check</th>
                 {workspace.google_uptime_enabled && <th scope="col">Google uptime</th>}
                 <th scope="col">Actions</th></tr></thead>
-              <tbody>{monitors.map(m => <tr key={m.id}>
+              <tbody>{visibleMonitors.map(m => <tr key={m.id}>
                 <th scope="row"><span>{m.name}</span><small title={m.url}>{m.url}</small></th>
                 <td><strong className={`state ${m.state === 'down' ? 'failed' : m.state}`}>{states[m.state]}</strong></td>
-                <td>{m.checked_at ? <>{m.error ?? 'HTTP ' + m.http_code}<small>{m.latency} ms</small></> : '—'}</td>
+                <td className={m.state === "down" ? "failed" : undefined}>{m.checked_at ? <>{m.error ?? 'HTTP ' + m.http_code}<small>{m.latency} ms</small></> : '—'}</td>
                 <td>{m.checked_at ? <time dateTime={new Date(m.checked_at).toISOString()}>
                   {new Date(m.checked_at).toLocaleTimeString()}</time> : '—'}</td>
                 {workspace.google_uptime_enabled && <td><GoogleMonitorReadings reading={m.google_uptime} /></td>}
-                <td><button type="button" disabled={busy} onClick={() => removeMonitor(m)}
+                <td><button className="remove-monitor" type="button" disabled={busy} onClick={() => removeMonitor(m)}
                   aria-label={`Remove ${m.name}`}>Remove</button></td>
               </tr>)}</tbody>
             </table>
-          </div> : <p className="empty-state">Add a health endpoint to start monitoring.</p>}
+          </div> : <p className="panel empty-state">{monitors.length ? "No endpoints match your filter." : "Add a health endpoint to start monitoring."}</p>}
         </section>
       <dialog ref={monitorDialog} aria-labelledby="add-monitor-heading"
         onClose={() => setError('')}>
@@ -316,7 +334,7 @@ export default function Workspace() {
           </div>
         </form>
       </dialog>
-      <section className="panel incident-section incident-panel"><h2>Incident history</h2><div className="monitor-list">
+      <section className="incident-section incident-panel" aria-labelledby="incident-heading"><div className="section-toolbar"><h2 id="incident-heading">Incident history <span className="count-badge incident-count">{openCount} open</span></h2></div><div className="panel monitor-list">
         {incidents.map(i => <article key={i.id}><div className="monitor-heading">
             <h3>{i.name}</h3>
             <strong className={`state ${i.closed_at ? 'healthy' : 'failed'}`}>{i.closed_at ? 'Recovered' : 'Open'} · {i.evidence}</strong>

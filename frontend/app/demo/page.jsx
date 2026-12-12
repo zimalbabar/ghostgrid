@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import DashboardShell from '../dashboard-shell';
-import GoogleUptime from './google-uptime';
+import DashboardShell from '../../components/dashboard-shell';
+import GoogleUptime from '../../components/google-uptime';
 
 export default function Demo() {
   const [snapshot, setSnapshot] = useState({ services: [] });
@@ -70,11 +70,12 @@ export default function Demo() {
     : services.length && services.every(service => service.status === 'Healthy') ? 'Operational' : 'Checking…';
 
   return <DashboardShell page="simulator">
+    <div className="simulator-page">
     <section className="intro page-heading">
-      <div><h1>Infrastructure simulator</h1><p>HTTP health checks for five simulated university services.</p></div>
-      <div className="actions">
+      <div><h1>Infrastructure simulator</h1><p>See how an authentication outage affects student login.</p></div>
+      <div className="actions simulator-actions">
         <button disabled={busy} onClick={() => control('DELETE', 'Healthy')}>Restore service</button>
-        <button className="primary" disabled={busy} onClick={() => control('POST', 'Failed')}>Simulate failure</button>
+        <button className="primary" disabled={busy} onClick={() => control('POST', 'Failed')}>Fail Authentication</button>
       </div>
     </section>
     {(statusError || controlError || requested) && <p role="status" className="simulator-feedback">
@@ -82,28 +83,47 @@ export default function Demo() {
         ? 'Authentication status confirmed: ' + requested.toLowerCase() : 'Waiting for the monitor to confirm the change…')}
     </p>}
     <section className="overview demo-summary" aria-label="Demo status">
-      <div><span>Gateway reachability</span><strong>{gateway?.status === 'Healthy' ? 'Reachable'
+      <div><span>Gateway reachability</span><strong className={gateway?.status === 'Healthy' ? 'healthy' : gateway?.status === 'Failed' ? 'failed' : undefined}>{gateway?.status === 'Healthy' ? 'Reachable'
         : gateway?.status === 'Failed' ? 'Unreachable' : 'Checking…'}</strong></div>
-      <div><span>Service health</span><strong>{overall}</strong></div>
+      <div><span>Service health</span><strong className={overall === "Degraded" ? "degraded" : overall === "Operational" ? "healthy" : undefined}>{overall}</strong></div>
     </section>
-    <div className="services">{services.map(service => <article key={service.id}>
-      <h3>{service.name}</h3><strong className={`state ${service.status.toLowerCase()}`}>{service.status}</strong>
-      <small>{service.code ? 'HTTP ' + service.code : 'No HTTP response'} · {service.latencyMs} ms</small>
-    </article>)}</div>
-    {login && <section className="demo-evidence">
-      <h2>Synthetic student login</h2>
-      <p>Learning Portal → API Gateway → Authentication</p>
-      <strong>{login.code === 200 ? 'Passed' : 'Failed'}</strong>
-      <p>{login.code ? 'HTTP ' + login.code : 'No HTTP response'} · {login.latencyMs} ms</p>
-      <h2>Incident diagnosis</h2>
-      <p>{diagnosis}</p>
-      {incident && <p>Incident {incident.id.slice(0, 8)} · {incident.recoveredAt ? 'Recovered' : 'Open'}</p>}
-      {incident && !incident.recoveredAt && <button disabled={explaining} onClick={explain}>
-        {explaining ? 'Explaining…' : 'Explain incident'}
-      </button>}
-      {incident && !incident.recoveredAt && explanation?.incidentId === incident.id &&
-        <p role="status">{explanation.source === 'vertex' ? 'Gemini on Vertex AI · ' : ''}{explanation.text}</p>}
-    </section>}
+    <section aria-labelledby="service-checks">
+      <div className="section-toolbar"><h2 id="service-checks">Service checks</h2></div>
+      {services.length ? <div className="services">{services.map(service => <article key={service.id}>
+        <h3>{service.name}</h3>
+        <strong className={`state ${service.status.toLowerCase()}`}>{service.status}</strong>
+        <small>{service.code ? 'HTTP ' + service.code : 'No HTTP response'} · {service.latencyMs} ms</small>
+      </article>)}</div> : <p className="panel" role="status">{statusError ? 'Service checks unavailable.' : 'Waiting for service checks…'}</p>}
+    </section>
+    {login && <div className="simulator-details">
+      <section className="panel simulator-trace" aria-labelledby="login-trace">
+        <div className="section-toolbar">
+          <h2 id="login-trace">Synthetic student login</h2>
+          <strong className={`state ${login.code === 200 ? 'healthy' : 'failed'}`}>{login.code === 200 ? 'Passed' : 'Failed'}</strong>
+        </div>
+        <ol className="trace-steps" aria-label="Login request path">
+          {['Learning Portal', 'API Gateway', 'Authentication'].map(name => <li key={name}>{name}</li>)}
+        </ol>
+        <p className="simulator-reading">{login.code ? 'HTTP ' + login.code : 'No HTTP response'} · {login.latencyMs} ms</p>
+      </section>
+      <section className="panel simulator-diagnosis" aria-labelledby="simulator-diagnosis">
+        <div className="section-toolbar">
+          <h2 id="simulator-diagnosis">Incident diagnosis</h2>
+          {incident && <strong className={`state ${incident.recoveredAt ? 'healthy' : 'failed'}`}>
+            {incident.recoveredAt ? 'Recovered' : 'Open'}
+          </strong>}
+        </div>
+        <p>{diagnosis}</p>
+        {incident && <p className="simulator-reading">Incident {incident.id.slice(0, 8)}</p>}
+        {incident && !incident.recoveredAt && <div className="diagnosis">
+          <button disabled={explaining} onClick={explain}>
+            <span className="explain-icon" aria-hidden="true">✧</span> {explaining ? 'Explaining…' : 'Explain incident'}
+          </button>
+          {explanation?.incidentId === incident.id &&
+            <p role="status">{explanation.source === 'vertex' ? 'Gemini on Vertex AI · ' : ''}{explanation.text}</p>}
+        </div>}
+      </section>
+    </div>}
     {Object.keys(dependencies).length > 0 && <section className="panel">
       <h2>Service dependencies</h2>
       <dl className="dependency-list">
@@ -114,5 +134,6 @@ export default function Demo() {
       </dl>
     </section>}
     <GoogleUptime />
+    </div>
   </DashboardShell>;
 }

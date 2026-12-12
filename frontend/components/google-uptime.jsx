@@ -32,15 +32,17 @@ export default function GoogleUptime() {
   }, []);
 
   return <section className="panel incident-section">
-    <h2>Google Cloud uptime check</h2>
+    <div className="section-toolbar">
+      <h2>Google Cloud uptime check</h2>
     <button type="button" disabled={loading} onClick={() => refresh()}>
       {loading ? 'Loading readings…' : 'Refresh readings'}
     </button>
+    </div>
     {data && <div role="status">
-      {data.status === 'ready' ? <ul>
+      {data.status === 'ready' ? <ul className="cloud-readings">
         {data.regions.map(({ region, passed, observedAt }) => <li key={region}>
-          {region} · <strong className={passed ? 'healthy' : 'failed'}>{passed ? 'Passed' : 'Failed'}</strong>
-          {' · '}<time dateTime={observedAt}>{new Date(observedAt).toLocaleString()}</time>
+          <span>{region}</span><strong className={`state ${passed ? 'healthy' : 'failed'}`}>{passed ? 'Passed' : 'Failed'}</strong>
+          <time dateTime={observedAt}>{new Date(observedAt).toLocaleString()}</time>
         </li>)}
       </ul> : <p>{messages[data.status]}</p>}
     </div>}
